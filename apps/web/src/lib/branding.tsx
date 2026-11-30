@@ -18,6 +18,8 @@ export interface Branding {
 export interface BrandingState {
   branding: Branding;
   roleLabels: Record<string, string>;
+  /** True only on a demo stack (SEED_DEMO outside production); the sign-in page shows demo shortcuts only then. */
+  demo?: boolean;
 }
 
 const BrandingContext = createContext<BrandingState>({ branding: {}, roleLabels: {} });

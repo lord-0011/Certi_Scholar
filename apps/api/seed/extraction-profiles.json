@@ -193,6 +193,268 @@
     }
   },
   {
+    "documentType": "marksheet",
+    "format": "cbse-class-x",
+    "name": "CBSE Secondary School (Class X) marks statement",
+    "version": 1,
+    "fields": [
+      {
+        "key": "student_name",
+        "label": "Candidate name",
+        "kind": "text",
+        "pattern": "(?:This is to certify that|Name of (?:the )?Candidate|Candidate\\S*\\s+Name)\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": true
+      },
+      {
+        "key": "roll_number",
+        "label": "Roll number",
+        "kind": "id",
+        "pattern": "Roll\\s*(?:No\\.?|Number)\\s*[:\\-]?\\s*(\\d{6,10})",
+        "required": true
+      },
+      {
+        "key": "exam_year",
+        "label": "Year of examination",
+        "kind": "number",
+        "pattern": "SECONDARY SCHOOL EXAMINATION\\W*(?:[A-Z]+\\W+)?((?:19|20)\\d{2})",
+        "required": true
+      },
+      {
+        "key": "board",
+        "label": "Examining board",
+        "kind": "text",
+        "pattern": "(CENTRAL BOARD OF SECONDARY EDUCATION)",
+        "required": false
+      },
+      {
+        "key": "school",
+        "label": "School",
+        "kind": "text",
+        "pattern": "^School\\s*[:\\-]?\\s*(.{3,}?)\\s*$",
+        "required": false
+      },
+      {
+        "key": "date_of_birth",
+        "label": "Date of birth",
+        "kind": "date",
+        "pattern": "(?:Date of Birth|DOB)\\s*[:\\-]?\\s*(\\d{2}[/.-]\\d{2}[/.-]\\d{4})",
+        "required": false
+      },
+      {
+        "key": "result",
+        "label": "Result",
+        "kind": "text",
+        "pattern": "Result\\W*(PASS|FAIL|ESSENTIAL REPEAT|COMPARTMENT)",
+        "required": false
+      },
+      {
+        "key": "father_name",
+        "label": "Father's name",
+        "kind": "text",
+        "pattern": "Father\\S*\\s*(?:/\\s*Guardian\\S*\\s*)?Name\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": false
+      },
+      {
+        "key": "mother_name",
+        "label": "Mother's name",
+        "kind": "text",
+        "pattern": "Mother\\S*\\s*Name\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": false
+      }
+    ],
+    "table": {
+      "key": "subjects",
+      "label": "Subject",
+      "rowPattern": "",
+      "columns": [
+        {
+          "key": "max",
+          "kind": "number",
+          "fixed": "100"
+        }
+      ]
+    }
+  },
+  {
+    "documentType": "marksheet",
+    "format": "state-board",
+    "name": "State board Class X / XII marksheet (common layouts)",
+    "version": 1,
+    "fields": [
+      {
+        "key": "student_name",
+        "label": "Candidate name",
+        "kind": "text",
+        "pattern": "(?:Name of (?:the )?(?:Candidate|Student)|(?:Candidate|Student)\\S*\\s+(?:Full\\s+)?Name|^(?:Full\\s+)?Name)\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": true
+      },
+      {
+        "key": "roll_number",
+        "label": "Roll / seat number",
+        "kind": "id",
+        "pattern": "(?:Roll|Seat|Registration|Reg\\.?)\\s*(?:No\\.?|Number)\\s*[:\\-]?\\s*([A-Z0-9][A-Z0-9/-]{3,})",
+        "required": true
+      },
+      {
+        "key": "exam_year",
+        "label": "Year of examination",
+        "kind": "number",
+        "pattern": "(?:Year of (?:Examination|Passing)|EXAMINATION)\\W*(?:[A-Z]+\\W+)?((?:19|20)\\d{2})",
+        "required": true
+      },
+      {
+        "key": "board",
+        "label": "Examining board",
+        "kind": "text",
+        "pattern": "^((?:[A-Z]+\\s+)*(?:BOARD|COUNCIL)(?:\\s+[A-Z.,]+)*)\\s*$",
+        "required": false
+      },
+      {
+        "key": "total_obtained",
+        "label": "Total marks obtained",
+        "kind": "number",
+        "pattern": "(?:Total Marks Obtained|Grand Total|Total Marks|Marks Obtained|Total)\\s*[:\\-]?\\s*(\\d{2,4})\\b",
+        "required": false
+      },
+      {
+        "key": "total_max",
+        "label": "Maximum total",
+        "kind": "number",
+        "pattern": "(?:Total Marks Obtained|Grand Total|Total Marks|Total)\\s*[:\\-]?\\s*\\d{2,4}\\s*(?:/|out of)\\s*(\\d{2,4})",
+        "required": false
+      },
+      {
+        "key": "percentage",
+        "label": "Percentage (printed)",
+        "kind": "number",
+        "pattern": "Percentage\\s*(?:of Marks)?\\s*[:\\-]?\\s*(\\d{1,3}(?:\\.\\d+)?)",
+        "required": false,
+        "threshold": 0.9
+      },
+      {
+        "key": "date_of_birth",
+        "label": "Date of birth",
+        "kind": "date",
+        "pattern": "(?:Date of Birth|DOB)\\s*[:\\-]?\\s*(\\d{2}[/.-]\\d{2}[/.-]\\d{4})",
+        "required": false
+      },
+      {
+        "key": "result",
+        "label": "Result",
+        "kind": "text",
+        "pattern": "Result\\W*(PASS|FAIL|PASSED|FIRST DIVISION|SECOND DIVISION|THIRD DIVISION|DISTINCTION)",
+        "required": false
+      },
+      {
+        "key": "father_name",
+        "label": "Father's name",
+        "kind": "text",
+        "pattern": "Father\\S*\\s*(?:/\\s*Guardian\\S*\\s*)?Name\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": false
+      },
+      {
+        "key": "mother_name",
+        "label": "Mother's name",
+        "kind": "text",
+        "pattern": "Mother\\S*\\s*Name\\s*[:\\-]?\\s*([A-Z][A-Za-z.']+(?:\\s+[A-Z][A-Za-z.']+)*)\\s*$",
+        "required": false
+      }
+    ],
+    "table": {
+      "key": "subjects",
+      "label": "Subject",
+      "rowPattern": "",
+      "columns": []
+    }
+  },
+  {
+    "documentType": "marksheet",
+    "format": "university-transcript",
+    "name": "University academic transcript / grade card (CGPA)",
+    "version": 1,
+    "fields": [
+      {
+        "key": "student_name",
+        "label": "Student name",
+        "kind": "text",
+        "pattern": "(?:Student|Candidate)\\S*\\s+Name\\s*[:;]?[_\\s]*([A-Z][A-Za-z.']+(?:\\s+[A-Za-z][A-Za-z.']+)*?)(?=\\s+(?:Programme|Program|Course|Mode|Registration|Date|Term|Semester|Batch|Roll|Enrol\\w*)\\b|\\s*$)",
+        "required": true
+      },
+      {
+        "key": "roll_number",
+        "label": "Registration number",
+        "kind": "id",
+        "pattern": "(?:Registration|Reg\\.?|Enrol(?:l)?ment|Roll)\\s*(?:No\\.?|Number)\\s*[:;]?[_\\s]*([A-Z0-9][A-Z0-9/-]{4,})",
+        "required": true
+      },
+      {
+        "key": "cgpa",
+        "label": "CGPA",
+        "kind": "number",
+        "pattern": "\\bCGPA\\s*[:;]?[_\\s]*(\\d{1,2}(?:\\.\\d{1,2})?)",
+        "required": true,
+        "threshold": 0.9
+      },
+      {
+        "key": "percentage",
+        "label": "Equivalent percentage (cumulative)",
+        "kind": "number",
+        "pattern": "^(?!.*\\b[TS]GPA\\b).*(?:Equivalent\\s+)?percentage\\s*[:;]?[_\\s]*(\\d{1,3}(?:\\.\\d{1,2})?)",
+        "required": false,
+        "threshold": 0.9
+      },
+      {
+        "key": "term_gpa",
+        "label": "Term GPA (TGPA / SGPA)",
+        "kind": "number",
+        "pattern": "\\b[TS]GPA\\s*[:;]?[_\\s]*(\\d{1,2}(?:\\.\\d{1,2})?)",
+        "required": false
+      },
+      {
+        "key": "term_percentage",
+        "label": "Equivalent percentage (term)",
+        "kind": "number",
+        "pattern": "\\b[TS]GPA\\b.*percentage\\s*[:;]?[_\\s]*(\\d{1,3}(?:\\.\\d{1,2})?)",
+        "required": false
+      },
+      {
+        "key": "term",
+        "label": "Term / semester",
+        "kind": "text",
+        "pattern": "(?:Term|Semester)\\s*[:;]?[_\\s]*([IVX]{1,4}|\\d{1,2})\\b",
+        "required": false
+      },
+      {
+        "key": "programme",
+        "label": "Programme",
+        "kind": "text",
+        "pattern": "Program(?:me)?\\s*[:;]?[_\\s]*(?:[A-Z]{0,3}\\d+\\s*::?\\s*)?([A-Za-z][^:]{5,}?)\\s*$",
+        "required": false
+      },
+      {
+        "key": "board",
+        "label": "University",
+        "kind": "text",
+        "pattern": "^((?:[A-Z][A-Za-z]+\\s+)+University)\\s*$",
+        "required": false
+      },
+      {
+        "key": "father_name",
+        "label": "Father's name",
+        "kind": "text",
+        "pattern": "Father\\S*\\s*(?:/\\s*Guardian\\S*\\s*)?Name\\s*[:;]?[_\\s]*(?:(?:Mr|Mrs|Ms|Smt|Shri|Sh|Dr)\\.?\\s+)?([A-Z][A-Za-z.']+(?:\\s+[A-Za-z][A-Za-z.']+)*?)(?=\\s+(?:Programme|Program|Course|Mode|Registration|Date|Term|Semester|Batch|Roll|Enrol\\w*)\\b|\\s*$)",
+        "required": false
+      },
+      {
+        "key": "mother_name",
+        "label": "Mother's name",
+        "kind": "text",
+        "pattern": "Mother\\S*\\s*Name\\s*[:;]?[_\\s]*(?:(?:Mr|Mrs|Ms|Smt|Shri|Sh|Dr)\\.?\\s+)?([A-Z][A-Za-z.']+(?:\\s+[A-Za-z][A-Za-z.']+)*?)(?=\\s+(?:Programme|Program|Course|Mode|Registration|Date|Term|Semester|Batch|Roll|Enrol\\w*)\\b|\\s*$)",
+        "required": false
+      }
+    ]
+  },
+  {
     "documentType": "income_certificate",
     "format": "standard",
     "name": "Tahsildar income certificate",

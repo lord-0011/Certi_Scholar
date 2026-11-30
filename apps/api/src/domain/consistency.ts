@@ -2,6 +2,7 @@
  * M6 — academic recomputation and internal consistency. These checks establish that a document
  * agrees with itself; they say nothing about whether it is genuine.
  */
+import { marksInWords } from './extraction.js';
 
 export interface CheckResult {
   code: string;
@@ -37,16 +38,49 @@ function subjectRows(fields: FieldValues) {
 
 const DIGIT_WORDS: Record<string, string> = { ZERO: '0', NIL: '0', ONE: '1', TWO: '2', THREE: '3', FOUR: '4', FIVE: '5', SIX: '6', SEVEN: '7', EIGHT: '8', NINE: '9' };
 
-/** Marks written digit by digit in words, as boards print them ("EIGHT EIGHT" = 88, "ONE ZERO ZERO" or "HUNDRED" = 100). */
+/**
+ * Marks in words, as boards print them: digit by digit ("EIGHT EIGHT" = 88, "ONE ZERO ZERO" = 100, CISCE) or as a
+ * number ("NINETY EIGHT", "ONE HUNDRED", CBSE and most state boards).
+ */
 export function marksFromWords(words: string): number | null {
   const tokens = words.toUpperCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 1 && tokens[0] === 'HUNDRED') return 100;
-  if (!tokens.length || tokens.some((t) => !(t in DIGIT_WORDS))) return null;
-  return Number(tokens.map((t) => DIGIT_WORDS[t]).join(''));
+  if (tokens.length && tokens.every((t) => t in DIGIT_WORDS)) return Number(tokens.map((t) => DIGIT_WORDS[t]).join(''));
+  return marksInWords(words);
+}
+
+/**
+ * Grade-point transcripts print a CGPA and its equivalent percentage instead of subject marks. The common
+ * conversions are CGPA × 10 and (CGPA − 0.75) × 10; a percentage that follows neither is flagged for an officer.
+ */
+export function checkGradeTranscript(fields: FieldValues, tolerance = 0.1): CheckResult[] {
+  const cgpa = toNumber(fields.cgpa);
+  const pct = toNumber(fields.percentage);
+  const label = 'Printed percentage agrees with the CGPA';
+  if (cgpa === null || pct === null) return [{ code: 'percentage_matches_cgpa', label, status: 'not_applicable', message: 'CGPA or equivalent percentage not available' }];
+  const outOfRange = cgpa < 0 || cgpa > 10;
+  const conversions = [round2(cgpa * 10), round2((cgpa - 0.75) * 10)];
+  const ok = !outOfRange && conversions.some((c) => Math.abs(c - pct) <= tolerance);
+  return [
+    {
+      code: 'percentage_matches_cgpa',
+      label,
+      status: ok ? 'pass' : 'fail',
+      expected: conversions[0],
+      actual: pct,
+      message: outOfRange
+        ? `CGPA ${cgpa} is outside the 10-point scale`
+        : ok
+          ? `${pct}% follows from CGPA ${cgpa}`
+          : `${pct}% does not follow from CGPA ${cgpa} (×10 gives ${conversions[0]}%, (CGPA − 0.75)×10 gives ${conversions[1]}%); check the university's conversion`,
+    },
+  ];
 }
 
 export function checkMarksheet(fields: FieldValues, tolerance: number): CheckResult[] {
   const rows = subjectRows(fields);
+  // A grade-point transcript has no subject marks to recompute: check the CGPA instead of reporting missing marks.
+  if (!rows.length && fields.cgpa !== undefined) return checkGradeTranscript(fields);
   const na = (code: string, label: string, message: string): CheckResult => ({ code, label, status: 'not_applicable', message });
   if (!rows.length || rows.some((r) => r.max === null || r.obtained === null)) {
     const msg = 'Subject marks are missing or unreadable; recomputation is not possible until they are reviewed';

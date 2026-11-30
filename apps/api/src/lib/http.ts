@@ -20,9 +20,9 @@ export function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infe
   return r.data;
 }
 
-export function issueSession(res: Response, user: { id: string; role: string }) {
+export function issueSession(res: Response, user: { id: string; role: string; sessionVersion?: number | null }) {
   const hours = config().SESSION_TTL_HOURS;
-  const token = jwt.sign({ sub: user.id, role: user.role }, config().JWT_SECRET, { expiresIn: `${hours}h` });
+  const token = jwt.sign({ sub: user.id, role: user.role, sv: user.sessionVersion ?? 0 }, config().JWT_SECRET, { expiresIn: `${hours}h` });
   res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: config().NODE_ENV === 'production', maxAge: hours * 3600_000, path: '/' });
 }
 
@@ -32,13 +32,18 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   const token = req.cookies?.[SESSION_COOKIE] ?? (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
   if (!token) throw new HttpError(401, 'unauthenticated', 'Sign in required');
   let sub: string;
+  let sv: number;
   try {
-    sub = (jwt.verify(token, config().JWT_SECRET) as { sub: string }).sub;
+    const payload = jwt.verify(token, config().JWT_SECRET) as { sub: string; sv?: number };
+    sub = payload.sub;
+    sv = payload.sv ?? 0;
   } catch {
     throw new HttpError(401, 'unauthenticated', 'Session expired');
   }
   const user = await UserModel.findById(sub).lean();
   if (!user?.active) throw new HttpError(401, 'unauthenticated', 'Account inactive');
+  // Signed out or password changed since this token was issued.
+  if (sv !== (user.sessionVersion ?? 0)) throw new HttpError(401, 'unauthenticated', 'Session ended. Sign in again.');
   req.actor = { id: String(user._id), role: user.role, name: user.name ?? '', email: user.email };
   next();
 }

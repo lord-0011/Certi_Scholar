@@ -38,21 +38,30 @@ export interface OcrClient {
 }
 
 export class HttpOcrClient implements OcrClient {
-  constructor(private readonly baseUrl: string, private readonly timeoutMs: number) {}
+  /**
+   * `connectRetries` and `retryDelayMs` cover a refused or reset connection (the OCR service restarting or briefly
+   * saturated under load): the request is retried in place before the job itself is failed and re-queued.
+   */
+  constructor(private readonly baseUrl: string, private readonly timeoutMs: number, private readonly connectRetries = 3, private readonly retryDelayMs = 500) {}
 
   async recognise(file: Buffer, mime: string, filename: string): Promise<OcrResult> {
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(file)], { type: mime }), filename);
-    let res: Response;
-    try {
-      res = await fetch(`${this.baseUrl}/v1/ocr`, {
-        method: 'POST',
-        body: form,
-        headers: { 'X-Contract-Version': OCR_CONTRACT_VERSION },
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (err) {
-      throw new OcrServiceError(`OCR service unreachable: ${(err as Error).message}`, true);
+    let res: Response | undefined;
+    for (let attempt = 0; !res; attempt++) {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(file)], { type: mime }), filename);
+      try {
+        res = await fetch(`${this.baseUrl}/v1/ocr`, {
+          method: 'POST',
+          body: form,
+          headers: { 'X-Contract-Version': OCR_CONTRACT_VERSION },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+      } catch (err) {
+        // A timeout means the service is working on it: do not pile on another request.
+        const timedOut = (err as Error).name === 'TimeoutError';
+        if (timedOut || attempt >= this.connectRetries) throw new OcrServiceError(`OCR service unreachable: ${(err as Error).message}`, true);
+        await new Promise((r) => setTimeout(r, this.retryDelayMs * 2 ** attempt));
+      }
     }
     const body = await res.json().catch(() => null);
     if (!res.ok) {

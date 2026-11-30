@@ -79,7 +79,9 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('student');
   const [showPassword, setShowPassword] = useState(false);
-  const { branding, roleLabels } = useBranding();
+  const { branding, roleLabels, demo } = useBranding();
+  // Shortcuts need both: the build-time list and the API confirming this is a demo stack (never in production).
+  const shortcuts = demo ? DEMO : [];
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -142,10 +144,10 @@ function LoginForm() {
               {branding.passwordHelp}
             </p>
           )}
-          {DEMO.length > 0 && (
+          {shortcuts.length > 0 && (
             <div className="demo-accounts muted" style={{ textAlign: 'center' }}>
               Demo accounts:{' '}
-              {DEMO.map(([email, r], i) => (
+              {shortcuts.map(([email, r], i) => (
                 <span key={email}>
                   {i > 0 && ' · '}
                   <button type="button" onClick={() => { setEmail(email); setRole(r); }}>

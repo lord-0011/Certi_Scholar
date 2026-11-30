@@ -33,6 +33,12 @@ const schema = z
     WEB_ORIGIN: z.string().default('http://localhost:3000'),
     // Sessions
     SESSION_TTL_HOURS: z.coerce.number().positive().max(72).default(8),
+    // Rate limits: failed sign-ins per email and per IP address, and uploads per student, in a fixed window.
+    LOGIN_MAX_FAILURES: z.coerce.number().int().min(1).default(10),
+    LOGIN_MAX_FAILURES_PER_IP: z.coerce.number().int().min(1).default(50),
+    LOGIN_WINDOW_MINUTES: z.coerce.number().positive().default(15),
+    UPLOADS_MAX: z.coerce.number().int().min(1).default(60),
+    UPLOADS_WINDOW_MINUTES: z.coerce.number().positive().default(10),
     // Background jobs
     JOB_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
     JOB_BACKOFF_MS: z.coerce.number().int().min(100).default(5_000),
@@ -81,7 +87,10 @@ const schema = z
 export type Config = z.infer<typeof schema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  // An empty variable (KEY= in .env, which Docker Compose passes as "") means "not set", so defaults and optional
+  // checks apply instead of failing as an invalid URL or number.
+  const set = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v.trim() !== ''));
+  const parsed = schema.safeParse(set);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Invalid configuration: ${issues}`);

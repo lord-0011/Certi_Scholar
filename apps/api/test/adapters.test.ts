@@ -82,7 +82,19 @@ describe('OCR service client (contract v1)', () => {
   it('treats a contract violation and an unreachable service as retryable', async () => {
     const url = await http((_req, res) => json(res, 200, { contractVersion: '2', pages: [] }));
     expect(await new HttpOcrClient(url, 5000).recognise(Buffer.from('x'), 'image/png', 'a').catch((e) => e)).toMatchObject({ retryable: true, message: expect.stringMatching(/contract violation/) });
-    expect(await new HttpOcrClient('http://127.0.0.1:1', 2000).recognise(Buffer.from('x'), 'image/png', 'a').catch((e) => e)).toMatchObject({ retryable: true });
+    expect(await new HttpOcrClient('http://127.0.0.1:1', 2000, 1, 10).recognise(Buffer.from('x'), 'image/png', 'a').catch((e) => e)).toMatchObject({ retryable: true, message: expect.stringMatching(/unreachable/) });
+  });
+
+  it('retries a dropped connection in place before failing the job', async () => {
+    let calls = 0;
+    const url = await http((req, res) => {
+      calls++;
+      if (calls < 3) return req.socket.destroy(); // reset, as seen when the OCR service is saturated
+      json(res, 200, fakeOcr(['Roll Number: 7']));
+    });
+    const r = await new HttpOcrClient(url, 5000, 3, 10).recognise(Buffer.from('x'), 'image/png', 'a.png');
+    expect(r.pages[0].lines[0].text).toBe('Roll Number: 7');
+    expect(calls).toBe(3);
   });
 
   it('times out a hung service', async () => {

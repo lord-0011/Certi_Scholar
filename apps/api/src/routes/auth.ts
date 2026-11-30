@@ -1,5 +1,8 @@
 import { Router } from 'express';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { config } from '../config.js';
+import { limitStore, minutesText, tooManyRequests } from '../lib/rateLimit.js';
 import { ROLES, UserModel } from '../models/user.js';
 import { NotificationModel } from '../models/system.js';
 import { FACT_CATALOG } from '../domain/facts.js';
@@ -15,21 +18,47 @@ const loginBody = z.object({ email: z.string().email(), password: z.string().min
 
 auth.post('/login', async (req, res) => {
   const body = parse(loginBody, req.body);
-  const user = await UserModel.findOne({ email: body.email.toLowerCase() }).select('+passwordHash');
+  const email = body.email.toLowerCase();
+  // Failed sign-ins are counted per email and per IP address; past the limit every attempt is refused until the
+  // window ends, even with the right password, so guessing gains nothing.
+  const c = config();
+  const windowMs = c.LOGIN_WINDOW_MINUTES * 60_000;
+  const keys = [`login:email:${email}`, `login:ip:${req.ip}`];
+  const [byEmail, byIp] = await Promise.all(keys.map((k) => limitStore().peek(k)));
+  if (byEmail.count >= c.LOGIN_MAX_FAILURES || byIp.count >= c.LOGIN_MAX_FAILURES_PER_IP) {
+    const wait = Math.max(byEmail.count >= c.LOGIN_MAX_FAILURES ? byEmail.resetMs : 0, byIp.count >= c.LOGIN_MAX_FAILURES_PER_IP ? byIp.resetMs : 0);
+    throw tooManyRequests(res, wait, `Too many failed sign-ins. Try again in ${minutesText(wait)} minute${minutesText(wait) === 1 ? '' : 's'}.`);
+  }
+  const user = await UserModel.findOne({ email }).select('+passwordHash');
   // The role picked on the login screen must be the account's role. A mismatch gets the same answer as a
   // wrong password, so the form never reveals which role an email address belongs to.
   if (!user?.active || !verifyPassword(body.password, user.passwordHash) || (body.role && body.role !== user.role)) {
+    await Promise.all(keys.map((k) => limitStore().hit(k, windowMs)));
     throw new HttpError(401, 'invalid_credentials', 'Email, password or role is incorrect');
   }
+  await limitStore().reset(keys[0]);
   const firstLogin = !user.lastLoginAt;
   user.lastLoginAt = new Date();
   await user.save();
-  issueSession(res, { id: user.id, role: user.role });
+  issueSession(res, { id: user.id, role: user.role, sessionVersion: user.sessionVersion });
   await audit({ id: user.id, role: user.role }, 'auth.login', 'User', user._id, firstLogin ? { firstLogin } : undefined, req.ip);
   res.json({ id: user.id, name: user.name ?? null, email: user.email, role: user.role, firstLogin, profileComplete: profileComplete(user) });
 });
 
-auth.post('/logout', (_req, res) => {
+/**
+ * Signing out ends the session on the server, not only in this browser: the user's session version moves on, so
+ * every token issued before (including a copied one) stops working. Other devices are signed out too.
+ */
+auth.post('/logout', async (req, res) => {
+  const token = req.cookies?.[SESSION_COOKIE];
+  if (token) {
+    try {
+      const { sub, sv } = jwt.verify(token, config().JWT_SECRET) as { sub: string; sv?: number };
+      await UserModel.updateOne({ _id: sub, sessionVersion: sv ?? 0 }, { $inc: { sessionVersion: 1 } });
+    } catch {
+      // An expired or invalid token has nothing left to end.
+    }
+  }
   res.clearCookie(SESSION_COOKIE, { path: '/' }).status(204).end();
 });
 
@@ -107,7 +136,10 @@ auth.post('/me/password', authenticate, async (req, res) => {
   }
   if (body.currentPassword === body.newPassword) throw new HttpError(400, 'same_password', 'Choose a password different from the current one');
   user!.passwordHash = hashPassword(body.newPassword);
+  // Every other session ends; this browser gets a fresh session so the person stays signed in here.
+  user!.sessionVersion = (user!.sessionVersion ?? 0) + 1;
   await user!.save();
+  issueSession(res, { id: user!.id, role: user!.role, sessionVersion: user!.sessionVersion });
   await audit(me, 'password.changed', 'User', user!._id, undefined, req.ip);
   res.status(204).end();
 });

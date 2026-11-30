@@ -106,7 +106,7 @@ describe('branding and labels', () => {
     expect(res.body.branding.appName).toBe('CertiScholar');
     expect(res.body.branding.points).toHaveLength(3);
     expect(res.body.roleLabels.verifier).toBe('Verification officer');
-    expect(Object.keys(res.body)).toEqual(['branding', 'roleLabels']); // nothing else is public
+    expect(Object.keys(res.body)).toEqual(['branding', 'roleLabels', 'demo']); // nothing else is public; demo is never true in production
   });
 
   it('changes one line of wording without losing the rest', async () => {

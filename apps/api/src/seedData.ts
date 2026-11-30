@@ -30,9 +30,35 @@ export const SCHOLARSHIPS = load<ScholarshipSeed[]>('scholarships.json');
 export const RULES: Record<string, RuleNode> = Object.fromEntries(SCHOLARSHIPS.map((s) => [s.code, s.rule]));
 export const SETTINGS_DEFAULTS = load<Record<string, unknown>>('settings.json');
 
+const synonyms = (term: string) => new Set(term.split('|').map((s) => s.trim().toLowerCase()).filter(Boolean));
+
+/**
+ * New synonyms added to a seed keyword ("marks statement" for CBSE) reach installs that already have the type: a
+ * stored keyword whose synonyms are all in the seed keyword is replaced by it. Keywords an administrator changed
+ * in any other way are left alone.
+ */
+async function widenKeywordSynonyms(seed: { code: string; keywords: Array<{ term: string; weight?: number }> }) {
+  const stored = await DocumentTypeModel.findOne({ code: seed.code }).lean();
+  if (!stored) return;
+  let changed = false;
+  const keywords = (stored.keywords ?? []).map((k) => {
+    if (!k.term) return k;
+    const have = synonyms(k.term);
+    const wider = seed.keywords.find((s) => {
+      const want = synonyms(s.term);
+      return want.size > have.size && [...have].every((h) => want.has(h));
+    });
+    if (!wider) return k;
+    changed = true;
+    return { ...k, term: wider.term };
+  });
+  if (changed) await DocumentTypeModel.updateOne({ code: seed.code }, { keywords });
+}
+
 export async function seedReferenceData(opts: { verificationProvider?: string } = {}) {
   for (const t of DOCUMENT_TYPES) {
     await DocumentTypeModel.updateOne({ code: t.code }, { $setOnInsert: t }, { upsert: true });
+    await widenKeywordSynonyms(t);
   }
   // Profiles created before formats existed are the 'standard' format; then rebuild indexes for (type, format, version).
   await ExtractionProfileModel.updateMany({ format: { $exists: false } }, { $set: { format: 'standard' } });
@@ -44,6 +70,17 @@ export async function seedReferenceData(opts: { verificationProvider?: string } 
   for (const [key, value] of Object.entries(SETTINGS_DEFAULTS)) {
     await SettingsModel.updateOne({ _id: 'global', [key]: { $exists: false } }, { $set: { [key]: value } });
   }
+}
+
+export const DEMO_EMAILS = () => load<UserSeed[]>('demo-users.json').map((u) => u.email);
+
+/**
+ * Production never keeps demonstration accounts: any that exist (for example from an earlier start in development
+ * mode) are disabled at start-up, so their shared password stops working. Returns how many were disabled.
+ */
+export async function disableDemoUsers() {
+  const r = await UserModel.updateMany({ email: { $in: DEMO_EMAILS() }, active: true }, { active: false });
+  return r.modifiedCount;
 }
 
 export async function seedDemoUsers(password: string) {

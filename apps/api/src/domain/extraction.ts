@@ -163,6 +163,7 @@ export function extractFields(ocr: OcrResult, profile: Profile, defaultThreshold
   }
 
   const t = profile.table;
+  const tableStart = out.length;
   if (t?.rowPattern && t.key) {
     const re = new RegExp(t.rowPattern, 'id');
     const matched = lines.map((line) => re.exec(line.text));
@@ -195,6 +196,114 @@ export function extractFields(ocr: OcrResult, profile: Profile, defaultThreshold
       row++;
     }
   }
+  // Boards print subject rows in many layouts. When the profile's own row pattern finds nothing, read the rows
+  // by meaning instead: a known subject name followed by marks.
+  if (t?.key && out.length === tableStart) out.push(...readSubjectRows(lines, t, defaultThreshold));
+  return out;
+}
+
+// ── Layout-independent subject rows ─────────────────────────────────────────────────────────────────
+
+/** Words that name a school subject. A line is a subject row only if its name contains one of them. */
+const SUBJECT_WORDS = [
+  'english', 'hindi', 'sanskrit', 'urdu', 'punjabi', 'bengali', 'bangla', 'marathi', 'tamil', 'telugu', 'kannada', 'malayalam', 'gujarati',
+  'odia', 'oriya', 'assamese', 'nepali', 'french', 'german', 'spanish', 'japanese', 'arabic', 'persian', 'language', 'literature',
+  'mathematics', 'maths', 'math', 'science', 'sciences', 'social', 'studies', 'history', 'geography', 'civics', 'political', 'economics',
+  'physics', 'chemistry', 'biology', 'botany', 'zoology', 'computer', 'computers', 'information', 'technology', 'artificial', 'intelligence',
+  'environmental', 'environment', 'evs', 'physical', 'education', 'health', 'yoga', 'home', 'painting', 'drawing', 'music', 'dance', 'art',
+  'arts', 'commerce', 'commercial', 'accountancy', 'accounts', 'business', 'agriculture', 'statistics', 'psychology', 'sociology',
+  'philosophy', 'sst', 'work', 'experience', 'applications', 'mechanical', 'electrical', 'electronics', 'retail', 'tourism', 'banking',
+];
+const SUBJECT_RE = new RegExp(`\\b(?:${SUBJECT_WORDS.join('|')})\\b`, 'i');
+/** Header and summary lines that mention subjects but carry no marks for one. */
+const NOT_A_ROW = /\b(?:total|grand|aggregate|percentage|result|maximum|minimum|obtained|division|grade point|cgpa|roll|name|date|school|stream)\b/i;
+
+const UNITS: Record<string, number> = { zero: 0, nil: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const NUMBER_WORD = new RegExp(`\\b(?:${[...Object.keys(UNITS), ...Object.keys(TENS), 'hundred', 'only'].join('|')})\\b`, 'i');
+
+/**
+ * Marks written in words. Boards write them two ways: as a number ("NINETY EIGHT", "ONE HUNDRED") or digit by
+ * digit ("NINE EIGHT", CISCE). Returns null when the words do not form a number.
+ */
+export function marksInWords(text: string): number | null {
+  const words = text.toLowerCase().replace(/-/g, ' ').split(/\s+/).filter((w) => w && w !== 'only' && w !== 'and');
+  if (!words.length || !words.every((w) => w in UNITS || w in TENS || w === 'hundred')) return null;
+  if (words.length > 1 && words.every((w) => w in UNITS && UNITS[w] <= 9)) return Number(words.map((w) => UNITS[w]).join(''));
+  let total = 0;
+  let current = 0;
+  for (const w of words) {
+    if (w === 'hundred') current = (current || 1) * 100;
+    else current += UNITS[w] ?? TENS[w];
+  }
+  total += current;
+  return total <= 999 ? total : null;
+}
+
+type Column = NonNullable<Profile['table']>['columns'][number];
+
+/**
+ * Reads subject rows from any layout: an optional subject code, a subject name containing a known subject word,
+ * then marks, optionally marks in words and a grade. The mark obtained is, in order of trust: the number the
+ * words spell; a total that equals the sum of two other marks (theory + internal); the number beside a printed
+ * maximum; the last mark on the line. A maximum is taken from the line when one is printed (100, 80, 50 ...),
+ * from the profile when the format fixes it, and otherwise left for an officer.
+ */
+export function readSubjectRows(lines: IndexedLine[], t: NonNullable<Profile['table']>, threshold: number): ExtractedValue[] {
+  const out: ExtractedValue[] = [];
+  const fixedMax = t.columns.find((c: Column) => c.key === 'max' && c.fixed)?.fixed ?? null;
+  const key = t.key!;
+  const label = t.label ?? key;
+  let row = 0;
+  for (const line of lines) {
+    const text = line.text;
+    const code = /^\s*\d{2,3}\s+(?=[A-Za-z])/.exec(text);
+    const nameStart = code ? code[0].length : 0;
+    const firstNum = /(?:^|\s)(\d{1,3})(?=\s|$|[^\w])/g;
+    firstNum.lastIndex = nameStart;
+    const n0 = firstNum.exec(text);
+    if (!n0) continue;
+    const numsStart = n0.index + (n0[0].length - n0[1].length);
+    const rawName = text.slice(nameStart, numsStart).replace(/[\s:|\-–.,]+$/, '').trim();
+    if (rawName.length < 3 || !SUBJECT_RE.test(rawName) || NOT_A_ROW.test(rawName) || NUMBER_WORD.test(rawName)) continue;
+
+    // Marks: 1-3 digit numbers after the name, with their positions on the line.
+    const marks: Array<{ v: number; s: number; e: number }> = [];
+    for (const m of text.slice(numsStart).matchAll(/(?<![\w.])(\d{1,3})(?![\w.])/g)) {
+      const s = numsStart + m.index!;
+      marks.push({ v: Number(m[1]), s, e: s + m[1].length });
+    }
+    if (!marks.length) continue;
+    // Marks in words: the longest run of number words after the last digit group.
+    const tail = text.slice(marks.at(-1)!.e);
+    // Longer words first so "NINETY" is not read as "NINE"; each word must end at a word boundary.
+    const wordsMatch = /((?:\b(?:seventeen|thirteen|fourteen|eighteen|nineteen|fifteen|sixteen|eleven|twelve|twenty|thirty|fou?rty|fifty|sixty|seventy|eighty|ninety|hundred|three|seven|eight|zero|four|five|nine|only|one|two|six|ten|nil|and)\b[\s-]*)+)/i.exec(tail);
+    const wordsText = wordsMatch ? wordsMatch[1].trim() : '';
+    const wordsValue = wordsText ? marksInWords(wordsText) : null;
+    const wordsStart = wordsMatch ? marks.at(-1)!.e + wordsMatch.index : -1;
+
+    const values = marks.map((m) => m.v);
+    // A printed maximum is a usual maximum that no other mark on the line exceeds ("100 33 78", "78 100").
+    const printedMax = values.length >= 2 ? values.find((v, i) => [100, 200, 150, 80, 75, 70, 50, 40, 30, 25, 20].includes(v) && values.every((o, j) => j === i || o <= v)) : undefined;
+    let obtained: (typeof marks)[number] | undefined;
+    if (wordsValue !== null) obtained = [...marks].reverse().find((m) => m.v === wordsValue);
+    if (!obtained && marks.length >= 3) {
+      obtained = marks.find((c, k) => marks.some((a, i) => marks.some((b, j) => i !== j && i !== k && j !== k && a.v + b.v === c.v && c.v > 0)));
+    }
+    if (!obtained && printedMax !== undefined) obtained = [...marks].reverse().find((m) => m.v !== printedMax);
+    obtained ??= marks.at(-1);
+    const maxMark = printedMax !== undefined ? marks.find((m) => m.v === printedMax) : undefined;
+
+    const meta = (col: string, kind: FieldKind) => ({ key: `${key}.${row}.${col}`, label: `${label} ${row + 1} — ${col}`, kind, required: true, group: key, row });
+    out.push(build(meta('name', 'text'), threshold, { value: rawName, page: line.page, ...locate(line, nameStart, numsStart) }));
+    // A mark above its maximum is kept as read: the consistency check flags it for the officer.
+    out.push(build(meta('obtained', 'number'), threshold, obtained ? { value: String(obtained.v), page: line.page, ...locate(line, obtained.s, obtained.e) } : undefined));
+    if (maxMark) out.push(build(meta('max', 'number'), threshold, { value: String(maxMark.v), page: line.page, ...locate(line, maxMark.s, maxMark.e) }));
+    else if (fixedMax) out.push(build({ ...meta('max', 'number'), label: `${meta('max', 'number').label} (set by format)` }, threshold, { value: fixedMax, page: line.page, conf: 1 }));
+    else out.push(build({ ...meta('max', 'number'), label: `${meta('max', 'number').label} (not printed)` }, threshold));
+    if (wordsValue !== null) out.push(build(meta('words', 'text'), threshold, { value: wordsText.toUpperCase(), page: line.page, ...locate(line, wordsStart, wordsStart + wordsText.length) }));
+    row++;
+  }
   return out;
 }
 
@@ -203,18 +312,22 @@ export function extractFields(ocr: OcrResult, profile: Profile, defaultThreshold
  * largest share of its required fields wins; ties go to the higher average confidence.
  */
 export function pickBestProfile<P extends Profile>(ocr: OcrResult, profiles: P[], defaultThreshold: number, unreadableBelow = 0.5) {
-  let best: { profile: P; values: ExtractedValue[]; coverage: number; meanConfidence: number } | undefined;
+  let best: { profile: P; values: ExtractedValue[]; coverage: number; meanConfidence: number; specific: number } | undefined;
   for (const profile of profiles) {
     const values = extractFields(ocr, profile, defaultThreshold, unreadableBelow);
     const required = profile.fields.filter((f) => f.required);
     const found = required.filter((f) => values.some((v) => v.key === f.key && v.value !== null)).length;
     const tableFound = values.some((v) => v.group && v.value !== null && !v.label.endsWith('(set by format)')) ? 1 : 0;
-    const coverage = (found + tableFound) / (required.length + (profile.table?.rowPattern ? 1 : 0) || 1);
+    const coverage = (found + tableFound) / (required.length + (profile.table?.key ? 1 : 0) || 1);
     const read = values.filter((v) => v.value !== null);
     const meanConfidence = read.length ? read.reduce((s, v) => s + v.confidence.overall, 0) / read.length : 0;
-    if (!best || coverage > best.coverage || (coverage === best.coverage && meanConfidence > best.meanConfidence)) {
-      best = { profile, values, coverage: Math.round(coverage * 1000) / 1000, meanConfidence };
+    // On equal coverage a layout with its own subject-row pattern beats one that relies on the generic reader:
+    // it was written for that exact layout. Then the higher mean confidence wins.
+    const specific = profile.table?.rowPattern ? 1 : 0;
+    const rounded = Math.round(coverage * 1000) / 1000;
+    if (!best || rounded > best.coverage || (rounded === best.coverage && (specific > best.specific || (specific === best.specific && meanConfidence > best.meanConfidence)))) {
+      best = { profile, values, coverage: rounded, meanConfidence, specific };
     }
   }
-  return best;
+  return best && { profile: best.profile, values: best.values, coverage: best.coverage, meanConfidence: best.meanConfidence };
 }

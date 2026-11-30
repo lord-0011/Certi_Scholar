@@ -15,6 +15,7 @@ import { reports } from './routes/reports.js';
 import { admin } from './routes/admin.js';
 import { DocumentTypeModel } from './models/document.js';
 import { getSettings } from './models/system.js';
+import { config } from './config.js';
 
 export function createApp() {
   const app = express();
@@ -35,7 +36,8 @@ export function createApp() {
   // Public: the sign-in page needs the product wording and role names before anyone signs in. Nothing private here.
   v1.get('/branding', async (_req, res) => {
     const s = await getSettings();
-    res.json({ branding: s.branding ?? {}, roleLabels: s.roleLabels ?? {} });
+    // `demo` lets the sign-in page show demo-account shortcuts only on a demo stack; it is always false in production.
+    res.json({ branding: s.branding ?? {}, roleLabels: s.roleLabels ?? {}, demo: config().SEED_DEMO && config().NODE_ENV !== 'production' });
   });
   v1.use(authenticate);
   // The document types the system knows; every dropdown and label in the web app is built from this.

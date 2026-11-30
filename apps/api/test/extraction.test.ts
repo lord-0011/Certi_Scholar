@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, extractFields, fullText, isValidKind, pickBestProfile, type Profile } from '../src/domain/extraction.js';
+import { classify, extractFields, fullText, isValidKind, marksInWords, pickBestProfile, type Profile } from '../src/domain/extraction.js';
 import { DOCUMENT_TYPES, EXTRACTION_PROFILES } from '../src/seedData.js';
 import { fakeOcr, IDENTITY, INCOME, MARKSHEET } from './helpers.js';
 
@@ -177,4 +177,104 @@ describe('ICSE Class X format (real layout, fictional candidate)', () => {
     expect(f['subjects.1.name'].label).toMatch(/line unreadable/);
     expect(f['subjects.1.name'].bbox).toHaveLength(4); // points the officer at the line on the image
   });
+});
+
+describe('other Class X layouts: subjects read by meaning, not by a fixed pattern', () => {
+  const profiles = EXTRACTION_PROFILES.filter((p) => p.documentType === 'marksheet') as unknown as Array<Profile & { format: string }>;
+
+  // Line layout of a CBSE Secondary School marks statement (fictional candidate): code, subject, theory, internal,
+  // total, total in words, grade.
+  const CBSE = [
+    'CENTRAL BOARD OF SECONDARY EDUCATION',
+    'SECONDARY SCHOOL EXAMINATION, 2024',
+    'MARKS STATEMENT CUM CERTIFICATE',
+    'This is to certify that AARAV MEHTA',
+    'Roll No. 12345678',
+    "Mother's Name SEEMA MEHTA",
+    "Father's/Guardian's Name RAJIV MEHTA",
+    'Date of Birth 05/09/2008',
+    'School 54321 DELHI PUBLIC SCHOOL',
+    'SUB CODE SUBJECT THEORY IA/PR TOTAL TOTAL IN WORDS POSITIONAL GRADE',
+    '184 ENGLISH LNG & LIT. 078 020 098 NINETY EIGHT A1',
+    '085 HINDI COURSE-B 070 019 089 EIGHTY NINE A2',
+    '041 MATHEMATICS STANDARD 076 020 096 NINETY SIX A1',
+    '086 SCIENCE 069 020 089 EIGHTY NINE A2',
+    '087 SOCIAL SCIENCE 072 020 092 NINETY TWO A1',
+    '402 INFORMATION TECHNOLOGY 050 050 100 ONE HUNDRED A1',
+    'Result PASS',
+  ];
+  const cbse = () => pickBestProfile(fakeOcr(CBSE), profiles, 0.85)!;
+
+  it('classifies a CBSE marks statement and picks the CBSE format', () => {
+    expect(classify(CBSE.join('\n'), DOCUMENT_TYPES, 0.6).documentType).toBe('marksheet');
+    expect(cbse().profile.format).toBe('cbse-class-x');
+  });
+
+  it('reads the CBSE candidate fields', () => {
+    const f = byKey(cbse().values);
+    expect(f.student_name.value).toBe('AARAV MEHTA');
+    expect(f.roll_number.value).toBe('12345678');
+    expect(f.exam_year.value).toBe('2024');
+    expect(f.mother_name.value).toBe('SEEMA MEHTA');
+    expect(f.father_name.value).toBe('RAJIV MEHTA');
+    expect(f.result.value).toBe('PASS');
+  });
+
+  it('reads every CBSE subject with its total, not the theory or internal mark', () => {
+    const f = byKey(cbse().values);
+    const rows = [0, 1, 2, 3, 4, 5].map((i) => [f[`subjects.${i}.name`].value, f[`subjects.${i}.obtained`].value, f[`subjects.${i}.max`].value]);
+    expect(rows).toEqual([
+      ['ENGLISH LNG & LIT', '98', '100'],
+      ['HINDI COURSE-B', '89', '100'],
+      ['MATHEMATICS STANDARD', '96', '100'],
+      ['SCIENCE', '89', '100'],
+      ['SOCIAL SCIENCE', '92', '100'],
+      ['INFORMATION TECHNOLOGY', '100', '100'],
+    ]);
+    expect(f['subjects.0.words'].value).toBe('NINETY EIGHT');
+    expect(f['subjects.6.name']).toBeUndefined(); // header and result lines are not subjects
+  });
+
+  it('gives different documents different results (nothing is fixed to the sample)', () => {
+    const other = CBSE.map((l) => l.replace('AARAV MEHTA', 'NEHA GUPTA').replace('078 020 098 NINETY EIGHT', '061 018 079 SEVENTY NINE'));
+    const f = byKey(pickBestProfile(fakeOcr(other), profiles, 0.85)!.values);
+    expect(f.student_name.value).toBe('NEHA GUPTA');
+    expect(f['subjects.0.obtained'].value).toBe('79');
+  });
+
+  it('reads a state-board layout with maximum, pass mark and marks obtained', () => {
+    const STATE = [
+      'MAHARASHTRA STATE BOARD OF SECONDARY AND HIGHER SECONDARY EDUCATION',
+      'SECONDARY SCHOOL CERTIFICATE EXAMINATION MARCH 2024',
+      'STATEMENT OF MARKS',
+      'Seat No. M123456',
+      "Candidate's Full Name PRIYA DESHMUKH",
+      'Subject Maximum Marks Marks Obtained',
+      'ENGLISH 100 35 81',
+      'MARATHI 100 35 88',
+      'MATHEMATICS 100 35 92',
+      'SCIENCE AND TECHNOLOGY 100 35 85',
+      'SOCIAL SCIENCES 100 35 79',
+      'Total Marks 425 / 500',
+      'Percentage 85.00',
+      'Result PASS',
+    ];
+    const best = pickBestProfile(fakeOcr(STATE), profiles, 0.85)!;
+    const f = byKey(best.values);
+    expect(best.profile.format).toBe('state-board');
+    expect(f.student_name.value).toBe('PRIYA DESHMUKH');
+    expect(f.roll_number.value).toBe('M123456');
+    expect(f.total_obtained.value).toBe('425');
+    expect(f.total_max.value).toBe('500');
+    expect([0, 1, 2, 3, 4].map((i) => f[`subjects.${i}.obtained`].value)).toEqual(['81', '88', '92', '85', '79']);
+    expect(f['subjects.0.max'].value).toBe('100');
+  });
+
+  it.each([
+    ['NINETY EIGHT', 98],
+    ['ONE HUNDRED', 100],
+    ['EIGHT EIGHT', 88],
+    ['FORTY', 40],
+    ['NOT A NUMBER', null],
+  ])('reads marks in words: %s', (words, n) => expect(marksInWords(words)).toBe(n));
 });

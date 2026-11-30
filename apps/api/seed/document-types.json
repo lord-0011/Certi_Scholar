@@ -4,15 +4,15 @@
     "name": "Statement of Marks",
     "keywords": [
       {
-        "term": "statement of marks|marksheet|mark sheet|grade sheet",
+        "term": "statement of marks|marks statement|marksheet|mark sheet|grade sheet|statement of grades|academic transcript|transcript|grade card|result card",
         "weight": 3
       },
       {
-        "term": "marks obtained|percentage marks|total marks|grand total",
+        "term": "marks obtained|percentage marks|total marks|grand total|cgpa|sgpa|tgpa|grade point",
         "weight": 2
       },
       {
-        "term": "roll number|roll no|unique id|index no",
+        "term": "roll number|roll no|unique id|index no|seat no|registration no|registration number|enrolment no|enrollment no",
         "weight": 2
       },
       {
@@ -20,7 +20,7 @@
         "weight": 1
       },
       {
-        "term": "subject",
+        "term": "subject|course",
         "weight": 1
       },
       {
@@ -28,7 +28,7 @@
         "weight": 1
       },
       {
-        "term": "examination",
+        "term": "examination|exam",
         "weight": 1
       }
     ]

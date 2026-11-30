@@ -121,7 +121,9 @@ describe('ICSE marksheets (no printed total, marks in words)', () => {
     expect(marksFromWords('EIGHT EIGHT')).toBe(88);
     expect(marksFromWords('one zero zero')).toBe(100);
     expect(marksFromWords('HUNDRED')).toBe(100);
-    expect(marksFromWords('EIGHTY')).toBeNull();
+    expect(marksFromWords('EIGHTY')).toBe(80); // CBSE and state boards write the number, not the digits
+    expect(marksFromWords('NINETY EIGHT')).toBe(98);
+    expect(marksFromWords('ABSENT')).toBeNull();
   });
 
   it('recomputes the aggregate when none is printed and checks words against figures', () => {

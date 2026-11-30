@@ -21,6 +21,7 @@ import { actor, parse, requireRole, paging, sendPage } from '../lib/http.js';
 import { documentScope, loadDocument } from '../lib/access.js';
 import { badRequest, conflict, HttpError } from '../lib/errors.js';
 import { hasActivePdfContent, sniffMime } from '../lib/fileType.js';
+import { rateLimit } from '../lib/rateLimit.js';
 import { malwareScanner } from '../lib/scanner.js';
 import { blobStore } from '../lib/storage.js';
 import { signAccessToken } from '../lib/crypto.js';
@@ -57,7 +58,10 @@ documents.get('/upload-policy', (_req, res) => {
 });
 
 /** M1 — secure intake. Type is sniffed from content, the file is scanned before it is stored, and stored encrypted. */
-documents.post('/', requireRole('student'), rejectOversize, upload.single('file'), async (req, res) => {
+// Uploads per student in a fixed window; counted before the body is read, so a flood costs no scanning or storage.
+const uploadLimit = rateLimit('uploads', () => config().UPLOADS_MAX, () => config().UPLOADS_WINDOW_MINUTES * 60_000, (req) => actor(req).id);
+
+documents.post('/', requireRole('student'), uploadLimit, rejectOversize, upload.single('file'), async (req, res) => {
   const me = actor(req);
   const file = req.file;
   if (!file) throw badRequest('Choose a file to upload');
