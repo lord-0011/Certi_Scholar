@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify, extractFields, fullText, isValidKind, marksInWords, pickBestProfile, type Profile } from '../src/domain/extraction.js';
 import { DOCUMENT_TYPES, EXTRACTION_PROFILES } from '../src/seedData.js';
+import { checkMarksheet } from '../src/domain/consistency.js';
 import { fakeOcr, IDENTITY, INCOME, MARKSHEET } from './helpers.js';
 
 const profile = (type: string) => EXTRACTION_PROFILES.find((p) => p.documentType === type) as unknown as Profile;
@@ -277,4 +278,57 @@ describe('other Class X layouts: subjects read by meaning, not by a fixed patter
     ['FORTY', 40],
     ['NOT A NUMBER', null],
   ])('reads marks in words: %s', (words, n) => expect(marksInWords(words)).toBe(n));
+});
+
+describe('university transcript (grade points, no subject marks)', () => {
+  const profiles = EXTRACTION_PROFILES.filter((p) => p.documentType === 'marksheet') as unknown as Array<Profile & { format: string }>;
+  // Line structure as Tesseract returned it for a real two-column provisional transcript (fictional student).
+  const TRANSCRIPT = [
+    'FESSION,',
+    "'gap (BOVELY",
+    '8 =) [BJROFESSIONAL SJ',
+    'Provisional Academic Transcript',
+    'Student Name : Rohan verma Programme : P132:: Bachelor of Technology (Computer',
+    'Science and Engineering)',
+    'Registration No. : 12400001',
+    "Father's Name : Mr. Suresh Verma Mode : Regular",
+    "Mother's Name ;_ Ms. Anita Verma Date of initial registration : August, 2024",
+    'Term: IV TGPA : 7.52 Equivalent percentage : 75.20 %',
+    '[1 [CSE211 :: COMPUTER ORGANIZATION AND DESIGN',
+    '[2 __[eSE3107: PROGRAMMING INJAVA',
+    'This is a provisional transcript and is valid till a regular transcript is issued CGPA : 7.04',
+    'Student yet not completed the programme. Equivalent percentage : 70.4 %',
+    'Division of Examination',
+    'Lovely Professional University',
+  ];
+  const ocr = fakeOcr(TRANSCRIPT);
+
+  it('is classified as a marksheet with confidence', () => {
+    expect(classify(fullText(ocr), DOCUMENT_TYPES, 0.6)).toMatchObject({ documentType: 'marksheet' });
+    expect(classify(fullText(ocr), DOCUMENT_TYPES, 0.6).confidence).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('picks the transcript layout and reads the student, CGPA and cumulative percentage', () => {
+    const best = pickBestProfile(ocr, profiles, 0.85)!;
+    expect(best.profile.format).toBe('university-transcript');
+    expect(best.coverage).toBe(1);
+    const f = byKey(best.values);
+    expect(f.student_name.value).toBe('Rohan verma'); // stops before the "Programme" column
+    expect(f.roll_number.value).toBe('12400001');
+    expect(f.father_name.value).toBe('Suresh Verma'); // title dropped, "Mode" column not included
+    expect(f.mother_name.value).toBe('Anita Verma');
+    expect(f.cgpa.value).toBe('7.04');
+    expect(f.percentage.value).toBe('70.4'); // the cumulative figure, not the term's 75.20
+    expect(f.term_gpa.value).toBe('7.52');
+    expect(f.term_percentage.value).toBe('75.20');
+    expect(f.term.value).toBe('IV');
+    expect(f.board.value).toBe('Lovely Professional University');
+  });
+
+  it('checks the percentage against the CGPA instead of reporting missing subject marks', () => {
+    expect(checkMarksheet({ cgpa: '7.04', percentage: '70.4' }, 0.05)).toEqual([expect.objectContaining({ code: 'percentage_matches_cgpa', status: 'pass' })]);
+    expect(checkMarksheet({ cgpa: '8.0', percentage: '72.5' }, 0.05)[0]).toMatchObject({ status: 'pass' }); // (8.0 - 0.75) x 10
+    expect(checkMarksheet({ cgpa: '7.04', percentage: '79.0' }, 0.05)[0]).toMatchObject({ status: 'fail', message: expect.stringMatching(/does not follow from CGPA 7.04/) });
+    expect(checkMarksheet({ cgpa: '7.04' }, 0.05)[0]).toMatchObject({ status: 'not_applicable' });
+  });
 });
