@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import { logger } from './lib/events.js';
-import { addNewProfileFields, disableDemoUsers, retireRemovedFacts, seedDemo, seedReferenceData, seedScholarships } from './seedData.js';
+import { addNewProfileFields, disableDemoUsers, retireRemovedFacts, seedDemo, seedReferenceData, seedScholarships, upgradeSeedProfiles } from './seedData.js';
 
 const c = config();
 await mongoose.connect(c.MONGO_URL);
@@ -14,6 +14,7 @@ if (c.SEED_DEMO) {
   await seedScholarships();
 }
 await retireRemovedFacts();
+await upgradeSeedProfiles();
 await addNewProfileFields();
 if (c.NODE_ENV === 'production') {
   const disabled = await disableDemoUsers();

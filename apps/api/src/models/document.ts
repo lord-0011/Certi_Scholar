@@ -44,6 +44,12 @@ const ProfileFieldSchema = new Schema(
     required: { type: Boolean, default: true },
     /** Overrides the global confidence threshold for this field. */
     threshold: Number,
+    /**
+     * For layouts that print the value under its label (grid headers, "FULL NAME" above the name): a line matching
+     * labelPattern, then valuePattern (one capture group) on one of the next two lines. Tried when `pattern` finds nothing.
+     */
+    labelPattern: String,
+    valuePattern: String,
   },
   { _id: false },
 );
@@ -66,6 +72,10 @@ const ExtractionProfileSchema = new Schema(
       columns: [{ _id: false, key: String, kind: { type: String, enum: ['text', 'number'] }, fixed: String }],
     },
     createdBy: { type: ObjectId, ref: 'User' },
+    /** The seed file's version this profile was built from; absent on profiles an administrator published. */
+    seedVersion: Number,
+    /** A general layout (any state board) that loses ties to a layout written for one board. */
+    fallback: Boolean,
   },
   { timestamps: true },
 );

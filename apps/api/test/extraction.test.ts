@@ -332,3 +332,207 @@ describe('university transcript (grade points, no subject marks)', () => {
     expect(checkMarksheet({ cgpa: '7.04' }, 0.05)[0]).toMatchObject({ status: 'not_applicable' });
   });
 });
+
+describe('Maharashtra SSC statement of marks (bilingual card, values under their labels)', () => {
+  const profiles = EXTRACTION_PROFILES.filter((p) => p.documentType === 'marksheet') as unknown as Array<Profile & { format: string }>;
+  // Layout of the Maharashtra State Board SSC card (fictional candidate). Devanagari lines come out of English OCR as noise.
+  const MH = [
+    'मह्राष्ट्र राज्य माध्यमिक व उच्च माध्यमिक शिक्षण मंडळ',
+    'Maharashtra State Board Of',
+    'Secondary and Higher Secondary Education, Pune',
+    'SECONDARY SCHOOL CERTIFICATE EXAMINATION - STATEMENT OF MARKS',
+    'SEAT NO CENTRE NO DIST. & SCHOOL NO. YEAR OF EXAM (MAR) SR.NO. OF STATEMENT',
+    'J012345 1326 06.01.254 2021 067764',
+    "उमेदवाराचे संपूर्ण नाव / CANDIDATE'S FULL NAME (SURNAME FIRST)",
+    'Patil Rahul Suresh',
+    "उमेदवाराच्या आईचे नाव / CANDIDATE'S MOTHER'S NAME Sunita",
+    'Subject Code No. and Subject Name Max. Marks Marks Obtained In Figures In Words',
+    '01 ENGLISH (1ST LANG) 100 090 NINETY',
+    '16 MARATHI (2/3 LANG) 100 086 EIGHTYSIX',
+    '15 HINDI (2/3 LANG) 100 086 EIGHTYSIX',
+    '71 MATHEMATICS 100 093 NINETYTHREE',
+    '72 SCIENCE & TECHNOLOGY 100 097 NINETYSEVEN',
+    '73 SOCIAL SCIENCES 100 094 NINETYFOUR',
+    'P1 HEALTH & PHYSICAL EDUCATION * A',
+    'P5 CIVIL DEFENCE & ROAD SAFETY * A',
+    'Percentage 92.00 Total Marks 500 460 FOUR HUNDRED AND SIXTY',
+    'Result PASS',
+  ];
+  const ocr = fakeOcr(MH);
+  const best = () => pickBestProfile(ocr, profiles, 0.85)!;
+
+  it('is classified as a marksheet and read with the Maharashtra layout', () => {
+    expect(classify(fullText(ocr), DOCUMENT_TYPES, 0.6).documentType).toBe('marksheet');
+    expect(best().profile.format).toBe('maharashtra-ssc');
+    expect(best().coverage).toBe(1);
+  });
+
+  it('reads values printed under their labels', () => {
+    const f = byKey(best().values);
+    expect(f.student_name.value).toBe('Patil Rahul Suresh');
+    expect(f.roll_number.value).toBe('J012345');
+    expect(f.exam_year.value).toBe('2021');
+    expect(f.mother_name.value).toBe('Sunita');
+    expect(f.percentage.value).toBe('92.00');
+    expect(f.total_max.value).toBe('500');
+    expect(f.total_obtained.value).toBe('460');
+    expect(f.result.value).toBe('PASS');
+  });
+
+  it('reads the six marked subjects with joined words, and the grade-only subjects', () => {
+    const f = byKey(best().values);
+    const rows = [0, 1, 2, 3, 4, 5].map((i) => [f[`subjects.${i}.name`].value, f[`subjects.${i}.obtained`].value, f[`subjects.${i}.max`].value, f[`subjects.${i}.words`]?.value]);
+    expect(rows).toEqual([
+      ['ENGLISH (1ST LANG)', '90', '100', 'NINETY'],
+      ['MARATHI (2/3 LANG)', '86', '100', 'EIGHTYSIX'],
+      ['HINDI (2/3 LANG)', '86', '100', 'EIGHTYSIX'],
+      ['MATHEMATICS', '93', '100', 'NINETYTHREE'],
+      ['SCIENCE & TECHNOLOGY', '97', '100', 'NINETYSEVEN'],
+      ['SOCIAL SCIENCES', '94', '100', 'NINETYFOUR'],
+    ]);
+    // P1/P5 carry only a grade: read as graded subjects, kept out of the marks total.
+    expect([f['subjects.6.name'].value, f['subjects.6.grade'].value, f['subjects.6.obtained']]).toEqual(['HEALTH & PHYSICAL EDUCATION', 'A', undefined]);
+    expect(f['subjects.7.name'].value).toBe('CIVIL DEFENCE & ROAD SAFETY');
+  });
+
+  it('passes every consistency check', () => {
+    const values = Object.fromEntries(best().values.map((v) => [v.key, v.value]));
+    const checks = checkMarksheet(values, 0.05);
+    expect(checks.map((c) => [c.code, c.status])).toEqual([
+      ['subject_marks_within_max', 'pass'],
+      ['total_matches_marks', 'pass'],
+      ['percentage_matches_marks', 'pass'],
+      ['marks_words_match_figures', 'pass'],
+    ]);
+  });
+
+  it.each([['EIGHTYSIX', 86], ['NINETYTHREE', 93], ['FOURHUNDREDANDSIXTY', 460]])('reads joined number words: %s', (w, n) => expect(marksInWords(w)).toBe(n));
+});
+
+describe('any state board: one general layout', () => {
+  const profiles = EXTRACTION_PROFILES.filter((p) => p.documentType === 'marksheet') as unknown as Array<Profile & { format: string }>;
+  const read = (lines: string[]) => {
+    const ocr = fakeOcr(lines);
+    const best = pickBestProfile(ocr, profiles, 0.85)!;
+    return { type: classify(fullText(ocr), DOCUMENT_TYPES, 0.6).documentType, format: best.profile.format, coverage: best.coverage, f: byKey(best.values) };
+  };
+  const subjects = (f: Record<string, { value: string | null }>) => {
+    const out: Array<[string | null, string | null]> = [];
+    for (let i = 0; f[`subjects.${i}.name`]; i++) out.push([f[`subjects.${i}.name`].value, (f[`subjects.${i}.obtained`] ?? f[`subjects.${i}.grade`]).value]);
+    return out;
+  };
+
+  it('Uttar Pradesh: high school marksheet, name and roll on the same line, marks with words', () => {
+    const r = read([
+      'BOARD OF HIGH SCHOOL AND INTERMEDIATE EDUCATION UTTAR PRADESH',
+      'HIGH SCHOOL EXAMINATION 2023',
+      'MARKSHEET CUM CERTIFICATE',
+      'Name of the Candidate : ANKIT YADAV Roll No. : 2312345678',
+      "Father's Name : Shri RAMESH YADAV",
+      "Mother's Name : Smt SAVITRI DEVI",
+      'HINDI 100 078 SEVENTY EIGHT',
+      'ENGLISH 100 065 SIXTY FIVE',
+      'MATHEMATICS 100 081 EIGHTY ONE',
+      'SCIENCE 100 072 SEVENTY TWO',
+      'SOCIAL SCIENCE 100 069 SIXTY NINE',
+      'Grand Total 365 / 500',
+      'Result PASSED',
+    ]);
+    expect([r.type, r.format, r.coverage]).toEqual(['marksheet', 'state-board', 1]);
+    expect([r.f.student_name.value, r.f.roll_number.value, r.f.exam_year.value, r.f.father_name.value, r.f.mother_name.value]).toEqual(['ANKIT YADAV', '2312345678', '2023', 'RAMESH YADAV', 'SAVITRI DEVI']);
+    expect([r.f.total_obtained.value, r.f.total_max.value, r.f.result.value]).toEqual(['365', '500', 'PASSED']);
+    expect(subjects(r.f)).toEqual([['HINDI', '78'], ['ENGLISH', '65'], ['MATHEMATICS', '81'], ['SCIENCE', '72'], ['SOCIAL SCIENCE', '69']]);
+  });
+
+  it('Tamil Nadu: register number and marks with maximum and pass mark', () => {
+    const r = read([
+      'GOVERNMENT OF TAMIL NADU',
+      'DEPARTMENT OF GOVERNMENT EXAMINATIONS',
+      'SECONDARY SCHOOL LEAVING CERTIFICATE EXAMINATION MARCH 2024',
+      'MARK SHEET',
+      'Name of the Candidate KAVIN KUMAR',
+      'Register No. 4123456',
+      'Date of Birth 12/06/2008',
+      'TAMIL 100 35 091',
+      'ENGLISH 100 35 084',
+      'MATHEMATICS 100 35 095',
+      'SCIENCE 100 35 088',
+      'SOCIAL SCIENCE 100 35 090',
+      'Total Marks 448 / 500',
+    ]);
+    expect([r.type, r.format, r.coverage]).toEqual(['marksheet', 'state-board', 1]);
+    expect([r.f.student_name.value, r.f.roll_number.value, r.f.exam_year.value, r.f.date_of_birth.value]).toEqual(['KAVIN KUMAR', '4123456', '2024', '12/06/2008']);
+    expect(subjects(r.f).map((s) => s[1])).toEqual(['91', '84', '95', '88', '90']);
+  });
+
+  it('Karnataka: SSLC marks card with the values under a header row', () => {
+    const r = read([
+      'KARNATAKA SCHOOL EXAMINATION AND ASSESSMENT BOARD',
+      'S.S.L.C. EXAMINATION APRIL 2024 MARKS CARD',
+      'REGISTER NO YEAR OF EXAMINATION',
+      '20240012345 2024',
+      'CANDIDATE NAME',
+      'SNEHA RAO',
+      'FIRST LANGUAGE KANNADA 125 112',
+      'SECOND LANGUAGE ENGLISH 100 88',
+      'THIRD LANGUAGE HINDI 100 90',
+      'MATHEMATICS 100 94',
+      'SCIENCE 100 91',
+      'SOCIAL SCIENCE 100 89',
+      'GRAND TOTAL 564 / 625',
+      'Percentage 90.24',
+    ]);
+    expect([r.type, r.format, r.coverage]).toEqual(['marksheet', 'state-board', 1]);
+    expect([r.f.student_name.value, r.f.roll_number.value, r.f.exam_year.value]).toEqual(['SNEHA RAO', '20240012345', '2024']);
+    expect(subjects(r.f)).toEqual([
+      ['FIRST LANGUAGE KANNADA', '112'], ['SECOND LANGUAGE ENGLISH', '88'], ['THIRD LANGUAGE HINDI', '90'], ['MATHEMATICS', '94'], ['SCIENCE', '91'], ['SOCIAL SCIENCE', '89'],
+    ]);
+    const checks = Object.fromEntries(checkMarksheet(Object.fromEntries(Object.entries(r.f).map(([k, v]) => [k, v.value])), 0.05).map((c) => [c.code, c.status]));
+    expect(checks).toMatchObject({ total_matches_marks: 'pass', percentage_matches_marks: 'pass' });
+  });
+
+  it('Kerala: SSLC with grades only, no marks', () => {
+    const r = read([
+      'KERALA PAREEKSHA BHAVAN',
+      'SECONDARY SCHOOL LEAVING CERTIFICATE EXAMINATION MARCH 2024',
+      'Name of Candidate ANJALI NAIR',
+      'Register No. 512345',
+      'FIRST LANGUAGE PAPER I MALAYALAM A+',
+      'ENGLISH A',
+      'HINDI B+',
+      'SOCIAL SCIENCE A+',
+      'PHYSICS A',
+      'CHEMISTRY A+',
+      'BIOLOGY A',
+      'MATHEMATICS B+',
+      'INFORMATION TECHNOLOGY A+',
+    ]);
+    expect([r.type, r.format, r.coverage]).toEqual(['marksheet', 'state-board', 1]);
+    expect(subjects(r.f)).toHaveLength(9);
+    expect(subjects(r.f)[0]).toEqual(['FIRST LANGUAGE PAPER I MALAYALAM', 'A+']);
+    const checks = checkMarksheet(Object.fromEntries(Object.entries(r.f).map(([k, v]) => [k, v.value])), 0.05);
+    expect(checks[0]).toMatchObject({ status: 'not_applicable', message: expect.stringMatching(/gives grades for 9 subjects, not marks/) });
+  });
+
+  it('West Bengal: Madhyamik with roll and number on the same line, total out of 700', () => {
+    const r = read([
+      'WEST BENGAL BOARD OF SECONDARY EDUCATION',
+      'MADHYAMIK PARIKSHA (SECONDARY EXAMINATION), 2024',
+      'MARKSHEET',
+      'Name : SOUMYA DAS Roll : 123456 No. : 7890',
+      'Roll No. 1234567890',
+      'FIRST LANGUAGE BENGALI 100 88',
+      'SECOND LANGUAGE ENGLISH 100 79',
+      'MATHEMATICS 100 92',
+      'PHYSICAL SCIENCE 100 85',
+      'LIFE SCIENCE 100 90',
+      'HISTORY 100 81',
+      'GEOGRAPHY 100 86',
+      'Total 601 / 700',
+    ]);
+    expect([r.type, r.format, r.coverage]).toEqual(['marksheet', 'state-board', 1]);
+    expect(r.f.student_name.value).toBe('SOUMYA DAS');
+    expect(subjects(r.f)).toHaveLength(7);
+    expect(r.f.total_obtained.value).toBe('601');
+  });
+});

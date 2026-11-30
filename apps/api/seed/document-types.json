@@ -4,19 +4,19 @@
     "name": "Statement of Marks",
     "keywords": [
       {
-        "term": "statement of marks|marks statement|marksheet|mark sheet|grade sheet|statement of grades|academic transcript|transcript|grade card|result card",
+        "term": "statement of marks|marks statement|marksheet|mark sheet|grade sheet|statement of grades|academic transcript|transcript|grade card|result card|sslc|ssc|hsc|secondary school certificate|matriculation|marks memo|memorandum of marks|progress report|mark list|marks card|result sheet|school leaving certificate|leaving certificate",
         "weight": 3
       },
       {
-        "term": "marks obtained|percentage marks|total marks|grand total|cgpa|sgpa|tgpa|grade point",
+        "term": "marks obtained|percentage marks|total marks|grand total|cgpa|sgpa|tgpa|grade point|marks secured|maximum marks|max marks|aggregate",
         "weight": 2
       },
       {
-        "term": "roll number|roll no|unique id|index no|seat no|registration no|registration number|enrolment no|enrollment no",
+        "term": "roll number|roll no|unique id|index no|seat no|registration no|registration number|enrolment no|enrollment no|hall ticket|register no|reg no|candidate no",
         "weight": 2
       },
       {
-        "term": "percentage",
+        "term": "percentage|grade|division",
         "weight": 1
       },
       {
@@ -24,11 +24,11 @@
         "weight": 1
       },
       {
-        "term": "board|council|university",
+        "term": "board|council|university|pareeksha|pariksha|bhavan|parishad|mandal",
         "weight": 1
       },
       {
-        "term": "examination|exam",
+        "term": "examination|exam|pariksha|parishad|mandal",
         "weight": 1
       }
     ]

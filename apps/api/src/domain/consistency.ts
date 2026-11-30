@@ -23,9 +23,15 @@ export const toNumber = (v: string | null | undefined): number | null => {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Subjects with marks. Subjects that carry only a grade (no marks column) are graded separately by the board and
+ * are not part of the marks total, so they are left out here.
+ */
 function subjectRows(fields: FieldValues) {
   const rows: Array<{ name: string; max: number | null; obtained: number | null; words?: string | null }> = [];
   for (let i = 0; fields[`subjects.${i}.name`] !== undefined; i++) {
+    const gradeOnly = fields[`subjects.${i}.grade`] !== undefined && fields[`subjects.${i}.obtained`] === undefined;
+    if (gradeOnly) continue;
     rows.push({
       name: fields[`subjects.${i}.name`] ?? `Subject ${i + 1}`,
       max: toNumber(fields[`subjects.${i}.max`]),
@@ -35,6 +41,8 @@ function subjectRows(fields: FieldValues) {
   }
   return rows;
 }
+
+const gradedSubjects = (fields: FieldValues) => Object.keys(fields).filter((k) => /^subjects\.\d+\.grade$/.test(k)).length;
 
 const DIGIT_WORDS: Record<string, string> = { ZERO: '0', NIL: '0', ONE: '1', TWO: '2', THREE: '3', FOUR: '4', FIVE: '5', SIX: '6', SEVEN: '7', EIGHT: '8', NINE: '9' };
 
@@ -82,6 +90,14 @@ export function checkMarksheet(fields: FieldValues, tolerance: number): CheckRes
   // A grade-point transcript has no subject marks to recompute: check the CGPA instead of reporting missing marks.
   if (!rows.length && fields.cgpa !== undefined) return checkGradeTranscript(fields);
   const na = (code: string, label: string, message: string): CheckResult => ({ code, label, status: 'not_applicable', message });
+  if (!rows.length && gradedSubjects(fields)) {
+    const msg = `This marksheet gives grades for ${gradedSubjects(fields)} subjects, not marks, so totals and a percentage cannot be recomputed`;
+    return [
+      na('subject_marks_within_max', 'Each subject mark is within its maximum', msg),
+      na('total_matches_marks', 'Printed total equals the sum of subject marks', msg),
+      na('percentage_matches_marks', 'Printed percentage agrees with subject marks', msg),
+    ];
+  }
   if (!rows.length || rows.some((r) => r.max === null || r.obtained === null)) {
     const msg = 'Subject marks are missing or unreadable; recomputation is not possible until they are reviewed';
     return [
@@ -91,8 +107,25 @@ export function checkMarksheet(fields: FieldValues, tolerance: number): CheckRes
     ];
   }
 
-  const sumObtained = rows.reduce((s, r) => s + r.obtained!, 0);
-  const sumMax = rows.reduce((s, r) => s + r.max!, 0);
+  let sumObtained = rows.reduce((s, r) => s + r.obtained!, 0);
+  let sumMax = rows.reduce((s, r) => s + r.max!, 0);
+  // Some boards (Maharashtra SSC, CBSE) total only the best N subjects, N given by the printed maximum ("460 / 500"
+  // with six subjects of 100). When the printed figures fit that rule exactly, recompute on the best N instead.
+  let bestOf: number | null = null;
+  const printedMaxTotal = toNumber(fields.total_max);
+  const per = rows[0]?.max;
+  if (printedMaxTotal && per && rows.every((r) => r.max === per) && printedMaxTotal % per === 0) {
+    const n = printedMaxTotal / per;
+    if (n < rows.length && n > 0) {
+      const best = rows.map((r) => r.obtained!).sort((a, b) => b - a).slice(0, n).reduce((s, v) => s + v, 0);
+      if (best === toNumber(fields.total_obtained)) {
+        bestOf = n;
+        sumObtained = best;
+        sumMax = printedMaxTotal;
+      }
+    }
+  }
+  const bestNote = bestOf ? ` (best ${bestOf} of ${rows.length} subjects)` : '';
   const over = rows.filter((r) => r.obtained! > r.max!);
   const checks: CheckResult[] = [
     {
@@ -113,7 +146,7 @@ export function checkMarksheet(fields: FieldValues, tolerance: number): CheckRes
           status: printedTotal === sumObtained ? 'pass' : 'fail',
           expected: sumObtained,
           actual: printedTotal,
-          message: printedTotal === sumObtained ? `Total ${printedTotal} matches` : `Subject marks sum to ${sumObtained}, printed total is ${printedTotal}`,
+          message: printedTotal === sumObtained ? `Total ${printedTotal} matches${bestNote}` : `Subject marks sum to ${sumObtained}, printed total is ${printedTotal}`,
         },
   );
 
@@ -130,7 +163,7 @@ export function checkMarksheet(fields: FieldValues, tolerance: number): CheckRes
           actual: printedPct,
           message:
             Math.abs(printedPct - recomputed) <= tolerance
-              ? `Recomputed ${recomputed}% matches printed ${printedPct}%`
+              ? `Recomputed ${recomputed}% matches printed ${printedPct}%${bestNote}`
               : `Recomputed ${recomputed}% (${sumObtained}/${sumMax}) disagrees with printed ${printedPct}%`,
         },
   );

@@ -64,7 +64,7 @@ export async function seedReferenceData(opts: { verificationProvider?: string } 
   await ExtractionProfileModel.updateMany({ format: { $exists: false } }, { $set: { format: 'standard' } });
   await ExtractionProfileModel.syncIndexes();
   for (const p of EXTRACTION_PROFILES) {
-    if (!(await ExtractionProfileModel.exists({ documentType: p.documentType, format: p.format }))) await ExtractionProfileModel.create(p);
+    if (!(await ExtractionProfileModel.exists({ documentType: p.documentType, format: p.format }))) await ExtractionProfileModel.create({ ...p, seedVersion: p.version });
   }
   await SettingsModel.updateOne({ _id: 'global' }, { $setOnInsert: { verificationProvider: opts.verificationProvider ?? 'manual_only' } }, { upsert: true });
   for (const [key, value] of Object.entries(SETTINGS_DEFAULTS)) {
@@ -134,6 +134,22 @@ export async function addNewProfileFields() {
     await ExtractionProfileModel.updateMany({ documentType: live.documentType, format: live.format }, { active: false });
     const { _id, createdAt, updatedAt, ...rest } = live as typeof live & { createdAt?: Date; updatedAt?: Date };
     await ExtractionProfileModel.create({ ...rest, version: live.version + 1, active: true, fields: [...live.fields, ...missing] });
+  }
+}
+
+/**
+ * A seed profile whose `version` is newer than the one an install has (for example the state-board layout made to
+ * read any board) becomes a new active version there. A profile an administrator has published is never replaced:
+ * their edits win. Earlier versions stay, so past extractions remain explainable.
+ */
+export async function upgradeSeedProfiles() {
+  for (const seed of EXTRACTION_PROFILES) {
+    const live = await ExtractionProfileModel.findOne({ documentType: seed.documentType, format: seed.format, active: true }).sort({ version: -1 }).lean();
+    if (!live || live.createdBy) continue;
+    const applied = live.seedVersion ?? 1;
+    if (seed.version <= applied) continue;
+    await ExtractionProfileModel.updateMany({ documentType: seed.documentType, format: seed.format }, { active: false });
+    await ExtractionProfileModel.create({ ...seed, version: live.version + 1, seedVersion: seed.version, active: true });
   }
 }
 

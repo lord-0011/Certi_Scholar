@@ -146,3 +146,20 @@ describe('ICSE marksheets (no printed total, marks in words)', () => {
     expect(checkIdentity({ id_number: '2345 6789 0124', date_of_birth: '14.08.2007' }, new Date('2026-11-04'))[1].status).toBe('pass');
   });
 });
+
+describe('best-of-N totals', () => {
+  const six = (marks: number[], extra: Record<string, string>) => ({
+    ...Object.fromEntries(marks.flatMap((m, i) => [[`subjects.${i}.name`, `S${i}`], [`subjects.${i}.max`, '100'], [`subjects.${i}.obtained`, String(m)]])),
+    ...extra,
+  });
+  it('accepts a total of the best five of six subjects, as Maharashtra prints it', () => {
+    const c = Object.fromEntries(checkMarksheet(six([90, 86, 86, 93, 97, 94], { total_obtained: '460', total_max: '500', percentage: '92.00' }), 0.05).map((x) => [x.code, x]));
+    expect(c.total_matches_marks).toMatchObject({ status: 'pass', message: 'Total 460 matches (best 5 of 6 subjects)' });
+    expect(c.percentage_matches_marks).toMatchObject({ status: 'pass', expected: 92 });
+  });
+  it('still flags a total that no rule explains', () => {
+    const c = Object.fromEntries(checkMarksheet(six([90, 86, 86, 93, 97, 94], { total_obtained: '470', total_max: '500', percentage: '94.00' }), 0.05).map((x) => [x.code, x]));
+    expect(c.total_matches_marks.status).toBe('fail');
+    expect(c.percentage_matches_marks.status).toBe('fail');
+  });
+});
