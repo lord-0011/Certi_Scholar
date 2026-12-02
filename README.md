@@ -113,10 +113,4 @@ cd apps/web && npm run dev
 
 Errors always use the shape `{ "error": { "code", "message", "details?" } }`.
 
-## Not included
-
-- **The 200-document labelled acceptance set** is supplied by the client. `scripts/benchmark.mjs` runs against it unchanged, given a labels file in the format of `samples/labels.json`.
-- **Live authority integrations** (university registries, examination boards, DigiLocker). These depend on agreements with each issuer. The generic `RegistryProvider` REST adapter and the manual-verification fallback are in place.
-- **Email/SMS delivery and SSO.** Notifications are stored in-app and passed to a channel hook in `lib/events.ts`. Login is local accounts behind the `authenticate` middleware, where an OIDC provider plugs in.
-
 More: [architecture](docs/architecture.md) · [OCR contract v1](docs/ocr-contract-v1.md)
