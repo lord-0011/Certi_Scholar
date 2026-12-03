@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DocumentModel, DocumentTypeModel } from '../models/document.js';
 import { UserModel } from '../models/user.js';
 import { profileComplete } from '../services/applicantDetails.js';
-import { ApplicationModel, RecommendationModel, ScholarshipModel } from '../models/scholarship.js';
+import { ApplicationModel, RecommendationModel, ScholarshipModel, ScholarshipRuleModel } from '../models/scholarship.js';
 import { ProcessingTimelineModel } from '../models/system.js';
 import { actor, parse, requireRole, paging, sendPage } from '../lib/http.js';
 import { applicationScope, loadApplication } from '../lib/access.js';
@@ -11,7 +11,7 @@ import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { audit, notify, timeline } from '../lib/events.js';
 import { jobQueue } from '../pipeline/queue.js';
 import { config } from '../config.js';
-import { evaluateApplication } from '../services/recommendation.js';
+import { evaluateApplication, NoActiveRuleError } from '../services/recommendation.js';
 
 export const applications = Router();
 
@@ -22,6 +22,10 @@ applications.post('/', requireRole('student'), async (req, res) => {
   const body = parse(createBody, req.body);
   const scholarship = await ScholarshipModel.findOne({ _id: body.scholarshipId, active: true });
   if (!scholarship) throw notFound('Scholarship');
+  // Without published eligibility rules an application could never be evaluated or decided.
+  if (!(await ScholarshipRuleModel.exists({ scholarship: scholarship._id, active: true }))) {
+    throw badRequest(`${scholarship.name} is not open for applications yet: its eligibility rules have not been published.`);
+  }
   const student = await UserModel.findById(me.id).lean();
   if (!profileComplete(student!)) throw badRequest('Complete your profile (name, parents\' names, gender and state) before applying');
   const owned = await DocumentModel.find({ _id: { $in: body.documentIds }, owner: me.id, status: { $nin: ['rejected', 'purged'] } }, 'documentType').lean();
@@ -67,7 +71,9 @@ applications.get('/:id', async (req, res) => {
     { path: 'scholarship', select: 'name code amount requiredDocuments' },
     { path: 'documents', select: 'originalName documentType status verification' },
   ]);
-  res.json(app);
+  // Lets the page explain a missing recommendation instead of showing it as still in progress.
+  const rulesPublished = Boolean(await ScholarshipRuleModel.exists({ scholarship: app.scholarship._id, active: true }));
+  res.json({ ...app.toJSON(), rulesPublished });
 });
 
 applications.get('/:id/recommendation', async (req, res) => {
@@ -80,7 +86,9 @@ applications.get('/:id/recommendation', async (req, res) => {
 applications.post('/:id/recommendation', requireRole('scholarship_officer', 'admin'), async (req, res) => {
   const me = actor(req);
   const app = await loadApplication(me, String(req.params.id));
-  const rec = await evaluateApplication(app.id, me.id);
+  const rec = await evaluateApplication(app.id, me.id).catch((err) => {
+    throw err instanceof NoActiveRuleError ? conflict(err.message) : err;
+  });
   await audit(me, 'recommendation.generated', 'Application', app._id, { outcome: rec?.outcome });
   res.status(201).json(rec);
 });

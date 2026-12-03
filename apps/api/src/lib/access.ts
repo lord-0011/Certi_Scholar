@@ -32,7 +32,8 @@ export async function documentScope(actor: Actor): Promise<Record<string, unknow
 
 export async function loadDocument(actor: Actor, id: string, opts: { write?: boolean } = {}) {
   if (!Types.ObjectId.isValid(id)) throw notFound('Document');
-  const doc = await DocumentModel.findOne({ _id: id, ...(await documentScope(actor)) });
+  // $and, not a spread: the officer scope has its own _id clause, which a spread would let replace the requested id.
+  const doc = await DocumentModel.findOne({ $and: [{ _id: id }, await documentScope(actor)] });
   if (!doc) {
     // Distinguish "does not exist" from "not yours" only for staff; students always get 404.
     if (actor.role !== 'student' && (await DocumentModel.exists({ _id: id }))) throw forbidden('This document is not assigned to you');
@@ -57,7 +58,7 @@ export async function applicationScope(actor: Actor): Promise<Record<string, unk
 
 export async function loadApplication(actor: Actor, id: string) {
   if (!Types.ObjectId.isValid(id)) throw notFound('Application');
-  const app = await ApplicationModel.findOne({ _id: id, ...(await applicationScope(actor)) });
+  const app = await ApplicationModel.findOne({ $and: [{ _id: id }, await applicationScope(actor)] });
   if (!app) throw notFound('Application');
   return app;
 }

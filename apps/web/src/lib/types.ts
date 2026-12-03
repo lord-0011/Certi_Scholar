@@ -146,6 +146,14 @@ export interface Scholarship {
   amount?: number;
   requiredDocuments: string[];
   active: boolean;
+  /** Populated: the scholarship officers who review its applications. */
+  officers?: Officer[];
+}
+
+export interface Officer {
+  _id: string;
+  name?: string;
+  email: string;
 }
 
 export interface Recommendation {
@@ -167,5 +175,7 @@ export interface Application {
   documents: Array<{ _id: string; originalName: string; documentType: string | null; status: string; verification?: { status: string } }> | string[];
   latestRecommendation?: { outcome: string; summary: string; createdAt: string };
   decision?: { outcome: string; note: string; at: string };
+  /** False when the scholarship has no published eligibility rules, so no recommendation can be made. */
+  rulesPublished?: boolean;
   createdAt: string;
 }

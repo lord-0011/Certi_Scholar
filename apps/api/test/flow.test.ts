@@ -293,6 +293,13 @@ describe('applications and explainable recommendation (M8–M9)', () => {
     expect(await NotificationModel.exists({ type: 'additional_document_needed' })).toBeTruthy();
   });
 
+  it('opens the document an officer asked for, not the first one in their cases', async () => {
+    for (const id of [ids.marks, ids.income]) {
+      const doc = (await officer.get(`/api/v1/documents/${id}`).expect(200)).body;
+      expect(doc.id).toBe(String(id));
+    }
+  });
+
   it('scopes applications to assigned officers and records the award decision', async () => {
     const list = (await officer.get('/api/v1/applications').expect(200)).body;
     expect(list.length).toBe(2);

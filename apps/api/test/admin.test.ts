@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetConfig } from '../src/config.js';
-import { ScholarshipRuleModel } from '../src/models/scholarship.js';
+import { ApplicationModel, ScholarshipRuleModel } from '../src/models/scholarship.js';
 import { startHarness, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -70,6 +70,39 @@ describe('no-code rule management', () => {
     const res = await admin.post('/api/v1/scholarships').send({ code: 'HOSTEL-26', name: 'Hostel Fee Waiver', requiredDocuments: ['income_certificate'] }).expect(201);
     expect(res.body.active).toBe(true);
     await admin.post('/api/v1/scholarships').send({ code: 'HOSTEL-26', name: 'Duplicate' }).expect(409);
+  });
+
+  it('assigns officers so a new scholarship reaches someone, and keeps fields an update leaves out', async () => {
+    const officers = (await admin.get('/api/v1/scholarships/officers').expect(200)).body as Array<{ _id: string; email: string }>;
+    expect(officers.length).toBeGreaterThan(0);
+    await officer.get('/api/v1/scholarships/officers').expect(403);
+
+    const created = (await admin.post('/api/v1/scholarships').send({ code: 'NEST-26', name: 'NEST Scholarship', requiredDocuments: ['marksheet'] }).expect(201)).body;
+    expect(created.officers).toEqual([]);
+    // Only scholarship-officer accounts can be assigned.
+    const adminId = (await admin.get('/api/v1/auth/me').expect(200)).body.id;
+    await admin.patch(`/api/v1/scholarships/${created._id}`).send({ officers: [adminId] }).expect(400);
+    await admin.patch(`/api/v1/scholarships/${created._id}`).send({ officers: ['not-an-id'] }).expect(400);
+
+    await admin.patch(`/api/v1/scholarships/${created._id}`).send({ officers: [officers[0]._id] }).expect(200);
+    const updated = (await admin.patch(`/api/v1/scholarships/${created._id}`).send({ name: 'NEST Scholarship 2026' }).expect(200)).body;
+    expect(updated.officers.map(String)).toEqual([officers[0]._id]);
+    expect(updated.requiredDocuments).toEqual(['marksheet']);
+  });
+
+  it('explains a scholarship without published rules instead of leaving it pending', async () => {
+    const s = (await admin.get('/api/v1/scholarships').expect(200)).body.find((x: { code: string }) => x.code === 'NEST-26');
+    const student = await h.login('student');
+    const refused = await student.post('/api/v1/applications').send({ scholarshipId: s._id, documentIds: ['6b0000000000000000000000'] }).expect(400);
+    expect(refused.body.error.message).toMatch(/eligibility rules have not been published/);
+
+    // An application that predates this check: the page is told why, and asking for a recommendation is a clear 409.
+    const studentId = (await student.get('/api/v1/auth/me').expect(200)).body.id;
+    const app = await ApplicationModel.create({ student: studentId, scholarship: s._id, documents: [] });
+    const page = (await admin.get(`/api/v1/applications/${app.id}`).expect(200)).body;
+    expect(page.rulesPublished).toBe(false);
+    const res = await admin.post(`/api/v1/applications/${app.id}/recommendation`).expect(409);
+    expect(res.body.error.message).toMatch(/no published eligibility rules/);
   });
 });
 

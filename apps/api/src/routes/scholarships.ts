@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { Types } from 'mongoose';
 import { z } from 'zod';
 import { ApplicationModel, ScholarshipModel, ScholarshipRuleModel } from '../models/scholarship.js';
 import { DocumentModel, DocumentTypeModel } from '../models/document.js';
@@ -13,17 +14,24 @@ import { evaluate, OPERATORS, ruleNodeSchema, validateRule, type RuleNode } from
 
 export const scholarships = Router();
 
-const scholarshipBody = z.object({
+const scholarshipFields = z.object({
   code: z.string().regex(/^[A-Z0-9_-]{2,30}$/),
   name: z.string().min(3).max(200),
   description: z.string().max(2000).optional(),
   sponsor: z.string().max(200).optional(),
   amount: z.number().nonnegative().optional(),
   deadline: z.coerce.date().optional(),
+  requiredDocuments: z.array(z.string()),
+  officers: z.array(z.string()),
+  active: z.boolean(),
+});
+const scholarshipBody = scholarshipFields.extend({
   requiredDocuments: z.array(z.string()).default([]),
   officers: z.array(z.string()).default([]),
   active: z.boolean().default(true),
 });
+// No defaults here: Zod 4 applies defaults inside .partial(), which would reset fields an update leaves out.
+const scholarshipUpdate = scholarshipFields.partial();
 
 scholarships.get('/', async (req, res) => {
   const filter = actor(req).role === 'student' ? { active: true } : {};
@@ -65,6 +73,18 @@ scholarships.get('/overview', async (req, res) => {
   );
 });
 
+/** Officers must be existing scholarship-officer accounts; otherwise an application would reach nobody. */
+async function assertOfficers(ids?: string[]) {
+  if (!ids?.length) return;
+  const valid = ids.every((id) => Types.ObjectId.isValid(id)) && (await UserModel.countDocuments({ _id: { $in: ids }, role: 'scholarship_officer' })) === new Set(ids).size;
+  if (!valid) throw badRequest('Every assigned officer must be a scholarship officer account');
+}
+
+/** Scholarship-officer accounts an administrator can assign to a scholarship. */
+scholarships.get('/officers', requireRole('admin'), async (_req, res) => {
+  res.json(await UserModel.find({ role: 'scholarship_officer' }).select('name email').sort({ name: 1, email: 1 }).lean());
+});
+
 /** Required documents must be active document types, which administrators manage as data. */
 async function assertKnownTypes(codes?: string[]) {
   if (!codes?.length) return;
@@ -75,14 +95,16 @@ async function assertKnownTypes(codes?: string[]) {
 scholarships.post('/', requireRole('admin'), async (req, res) => {
   const body = parse(scholarshipBody, req.body);
   await assertKnownTypes(body.requiredDocuments);
+  await assertOfficers(body.officers);
   const s = await ScholarshipModel.create(body);
   await audit(actor(req), 'scholarship.created', 'Scholarship', s._id, { code: s.code });
   res.status(201).json(s);
 });
 
 scholarships.patch('/:id', requireRole('admin'), async (req, res) => {
-  const body = parse(scholarshipBody.partial(), req.body);
+  const body = parse(scholarshipUpdate, req.body);
   await assertKnownTypes(body.requiredDocuments);
+  await assertOfficers(body.officers);
   const s = await ScholarshipModel.findByIdAndUpdate(req.params.id, body, { returnDocument: 'after' });
   if (!s) throw notFound('Scholarship');
   await audit(actor(req), 'scholarship.updated', 'Scholarship', s._id, body);

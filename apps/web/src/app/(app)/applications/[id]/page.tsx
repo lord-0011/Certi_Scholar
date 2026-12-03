@@ -53,7 +53,12 @@ export default function ApplicationPage() {
       />
       <div className="stack">
         <ErrorText error={error} />
-        {!r ? (
+        {!r && a.rulesPublished === false ? (
+          <Notice tone="warning">
+            No recommendation can be made yet: {a.scholarship.name} has no published eligibility rules.
+            {officer ? ' An administrator must publish them under Scholarships & rules; then use Re-evaluate.' : ' The scholarship office must publish them before your application can be assessed.'}
+          </Notice>
+        ) : !r ? (
           <Notice tone="info">The recommendation is being prepared. It is generated automatically once documents are processed.</Notice>
         ) : (
           <>

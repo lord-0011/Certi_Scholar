@@ -7,6 +7,10 @@ import { getSettings } from '../models/system.js';
 import { evaluate, type RuleNode } from '../domain/rules.js';
 import { authenticityStatement } from '../verification/providers.js';
 import { notify, timeline } from '../lib/events.js';
+import { PermanentJobError } from '../pipeline/queue.js';
+
+/** No published rule set: retrying cannot help until an administrator publishes one. */
+export class NoActiveRuleError extends PermanentJobError {}
 
 const OUTCOME = { pass: 'recommended', fail: 'not_recommended', unknown: 'needs_review' } as const;
 
@@ -40,7 +44,8 @@ export async function evaluateApplication(applicationId: string, actorId?: strin
     ScholarshipModel.findById(app.scholarship).lean(),
     ScholarshipRuleModel.findOne({ scholarship: app.scholarship, active: true }).sort({ version: -1 }).lean(),
   ]);
-  if (!scholarship || !rule) throw new Error('Scholarship has no active rule set');
+  if (!scholarship) throw new PermanentJobError('Scholarship not found');
+  if (!rule) throw new NoActiveRuleError(`${scholarship.name} has no published eligibility rules. An administrator must publish them under Scholarships & rules.`);
 
   const docs = await DocumentModel.find({ _id: { $in: app.documents }, status: { $nin: ['purged', 'rejected'] } }).lean();
   const docFacts = await documentFacts(docs);
