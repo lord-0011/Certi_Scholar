@@ -8,7 +8,7 @@ x-api-env: &api-env
   MALWARE_SCANNER: clamav
   CLAMAV_HOST: clamav
   STORAGE_DIR: /data/documents
-  WEB_ORIGIN: http://localhost:3000
+  WEB_ORIGIN: http://135.235.217.57:3000
 
 x-api-service: &api-service
   build: ./apps/api
@@ -18,7 +18,7 @@ x-api-service: &api-service
 services:
   mongo:
     image: mongo:8.0
-    ports: ["27019:27017"]
+    ports: ["127.0.0.1:27019:27017"]
     volumes: [mongo:/data/db]
     healthcheck: { test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"], interval: 10s, retries: 10 }
 

@@ -10,14 +10,6 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import type { Me, Role } from '@/lib/types';
 
 const ROLES: Role[] = ['student', 'verifier', 'scholarship_officer', 'admin'];
-/**
- * Optional shortcuts for a demo environment, from NEXT_PUBLIC_DEMO_ACCOUNTS ("email:role,email:role").
- * They fill the email and role only; the password is always typed.
- */
-const DEMO: Array<[string, Role]> = (process.env.NEXT_PUBLIC_DEMO_ACCOUNTS ?? '')
-  .split(',')
-  .map((entry) => entry.trim().split(':') as [string, Role])
-  .filter(([email, role]) => email && ROLES.includes(role));
 
 const POINT_COLOURS = ['var(--info)', 'var(--danger)', 'var(--success)'];
 
@@ -79,9 +71,7 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<Role>('student');
   const [showPassword, setShowPassword] = useState(false);
-  const { branding, roleLabels, demo } = useBranding();
-  // Shortcuts need both: the build-time list and the API confirming this is a demo stack (never in production).
-  const shortcuts = demo ? DEMO : [];
+  const { branding, roleLabels } = useBranding();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -143,19 +133,6 @@ function LoginForm() {
             <p className="small muted" style={{ margin: 0, textAlign: 'center' }}>
               {branding.passwordHelp}
             </p>
-          )}
-          {shortcuts.length > 0 && (
-            <div className="demo-accounts muted" style={{ textAlign: 'center' }}>
-              Demo accounts:{' '}
-              {shortcuts.map(([email, r], i) => (
-                <span key={email}>
-                  {i > 0 && ' · '}
-                  <button type="button" onClick={() => { setEmail(email); setRole(r); }}>
-                    {email.split('@')[0]}
-                  </button>
-                </span>
-              ))}
-            </div>
           )}
         </form>
       </main>

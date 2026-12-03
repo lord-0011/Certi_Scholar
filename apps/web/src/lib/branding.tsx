@@ -18,7 +18,7 @@ export interface Branding {
 export interface BrandingState {
   branding: Branding;
   roleLabels: Record<string, string>;
-  /** True only on a demo stack (SEED_DEMO outside production); the sign-in page shows demo shortcuts only then. */
+  /** True only on a demo stack (SEED_DEMO outside production). Informational only: the sign-in page never displays demo accounts. */
   demo?: boolean;
 }
 
