@@ -142,7 +142,7 @@ function Editor({ scholarship, facts, officers, onSaved }: { scholarship: Schola
         title={<div><h2>{scholarship.name}</h2><div className="small muted">{scholarship.code} · {inr(scholarship.amount)} · requires {scholarship.requiredDocuments.map(docType).join(', ')}</div></div>}
         actions={active && <StatusPill status="processed" label={`Live: v${active.version}`} />}
       >
-        {!active && <div style={{ marginBottom: 12 }}><Notice tone="warning">No rule set is published, so students cannot apply and applications cannot be recommended or decided. Build the rules below and publish version 1.</Notice></div>}
+        {!active && <div style={{ marginBottom: 12 }}><Notice tone="warning">No rule set is published, so students cannot apply and applications cannot be recommended or decided. The condition below is only a starting draft: adjust it, add a change note and click Publish new version to make it live.</Notice></div>}
         <RuleBuilder value={draft} facts={facts} onChange={setDraft} />
         <div className="row" style={{ marginTop: 14 }}>
           <input className="input" placeholder="Change note (required)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Change note" />
