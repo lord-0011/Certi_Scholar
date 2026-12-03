@@ -10,7 +10,7 @@ RUN apt-get update \
 
 WORKDIR /srv
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --timeout 120 --retries 5 -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
 COPY app ./app
 
 RUN useradd --system --uid 10001 ocr
